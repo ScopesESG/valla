@@ -1,0 +1,998 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no" />
+  <title>Valla – Strava-stil</title>
+
+  <!-- iOS PWA-ish -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Valla">
+  <meta name="theme-color" content="#0b0f14">
+
+  <!-- Map (Leaflet) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    /* Strava-inspirerad känsla (layout/interaktion) utan att använda Stravas assets. */
+    :root{
+      --bg:#0b0f14;
+      --panel:#0f1723;
+      --card:#111b2b;
+      --stroke:rgba(255,255,255,.10);
+      --text:#e8eef6;
+      --muted:rgba(232,238,246,.74);
+      --muted2:rgba(232,238,246,.56);
+      --accent:#fc4c02; /* Strava-lik orange */
+      --accent2:#ff6a2a;
+      --good:#2ee59d;
+      --warn:#ffb84d;
+      --bad:#ff5a5a;
+      --r:18px;
+      --shadow: 0 18px 50px rgba(0,0,0,.45);
+      --shadow2: 0 10px 26px rgba(0,0,0,.38);
+    }
+    *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html,body{ height:100%; margin:0; background:var(--bg); color:var(--text);
+      font-family:-apple-system, system-ui, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      overscroll-behavior:none;
+    }
+
+    .topbar{
+      position:sticky; top:0; z-index:20;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      background: linear-gradient(180deg, rgba(18,32,51,.92), rgba(11,15,20,.92));
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255,255,255,.06);
+    }
+    .topbar .row{
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+    }
+    .brand{
+      display:flex; align-items:center; gap:10px;
+      font-weight:800; letter-spacing:.2px; font-size:16px;
+    }
+    .logoDot{
+      width:10px; height:10px; border-radius:999px;
+      background: linear-gradient(180deg, var(--accent2), var(--accent));
+      box-shadow: 0 0 0 4px rgba(252,76,2,.16);
+    }
+    .chip{
+      border:1px solid var(--stroke);
+      padding:8px 10px; border-radius:999px;
+      font-size:12px; color:var(--muted);
+      background: rgba(255,255,255,.03);
+    }
+    .iconBtn{
+      border:1px solid rgba(255,255,255,.10);
+      background: rgba(255,255,255,.04);
+      color: var(--text);
+      border-radius: 999px;
+      padding:10px 12px;
+      font-size:12px;
+      font-weight:700;
+    }
+
+    main{
+      padding: 12px 12px calc(92px + env(safe-area-inset-bottom));
+      max-width: 980px;
+      margin: 0 auto;
+    }
+    .grid{
+      display:grid; grid-template-columns: 1fr; gap: 12px;
+    }
+    @media(min-width: 940px){
+      .grid{ grid-template-columns: 440px 1fr; align-items:start; }
+    }
+
+    .card{
+      background: linear-gradient(180deg, rgba(17,27,43,.96), rgba(15,23,35,.96));
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: var(--r);
+      box-shadow: var(--shadow2);
+      overflow:hidden;
+    }
+    .card .hd{
+      padding: 14px 14px 10px;
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      border-bottom: 1px solid rgba(255,255,255,.06);
+    }
+    .card .hd h2{
+      margin:0; font-size:13px; letter-spacing:.3px; text-transform:uppercase;
+      color: var(--muted);
+    }
+    .card .bd{ padding: 14px; }
+    .subtle{ color: var(--muted2); font-size:12px; line-height:1.35; }
+
+    label{ display:block; font-size:12px; color: var(--muted2); margin: 12px 0 6px; }
+    input, select, textarea{
+      width:100%;
+      padding: 14px 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,.10);
+      background: rgba(0,0,0,.18);
+      color: var(--text);
+      font-size: 16px;
+      outline:none;
+    }
+    textarea{ resize:none; }
+    .row2{ display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn{
+      width:100%;
+      padding: 14px 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,.10);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 800;
+    }
+    .btn.primary{
+      background: linear-gradient(180deg, var(--accent2), var(--accent));
+      border: 1px solid rgba(252,76,2,.35);
+      box-shadow: 0 12px 30px rgba(252,76,2,.18);
+    }
+    .btn:active{ transform: translateY(1px); }
+    .btn.small{ padding: 12px 12px; font-size: 13px; border-radius: 14px; }
+    .btn.ghost{ background: rgba(0,0,0,.14); }
+    .btn.danger{ background: rgba(255,90,90,.10); border-color: rgba(255,90,90,.25); }
+
+    .nav{
+      position: fixed; left:0; right:0; bottom:0; z-index:30;
+      padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+      background: rgba(11,15,20,.92);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid rgba(255,255,255,.08);
+    }
+    .nav .bar{
+      max-width: 980px; margin:0 auto;
+      display:grid; grid-template-columns: 1fr 1fr 1fr;
+      gap: 10px;
+    }
+    .tab{
+      border:1px solid rgba(255,255,255,.10);
+      background: rgba(255,255,255,.04);
+      border-radius: 18px;
+      padding: 12px 10px;
+      display:flex; align-items:center; justify-content:center;
+      font-weight:800; font-size:12px; color: var(--muted);
+    }
+    .tab.active{
+      color: var(--text);
+      border-color: rgba(252,76,2,.30);
+      background: rgba(252,76,2,.10);
+    }
+
+    .section{ display:none; }
+    .section.active{ display:block; }
+
+    .badgeRow{ display:flex; flex-wrap:wrap; gap: 8px; margin-top: 10px; }
+    .badge{
+      display:inline-flex; align-items:center; gap:8px;
+      padding: 8px 10px;
+      border-radius:999px;
+      border: 1px solid rgba(255,255,255,.10);
+      background: rgba(255,255,255,.04);
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .badge i{
+      width:10px; height:10px; border-radius:999px; display:inline-block;
+      background: rgba(255,255,255,.25);
+    }
+    .badge.good i{ background: rgba(46,229,157,.95); }
+    .badge.warn i{ background: rgba(255,184,77,.95); }
+    .badge.bad i{ background: rgba(255,90,90,.95); }
+
+    .recCard{
+      margin-top: 12px;
+      border-radius: var(--r);
+      border: 1px solid rgba(255,255,255,.10);
+      overflow:hidden;
+      background: rgba(255,255,255,.03);
+    }
+    .recHead{
+      padding: 12px 14px;
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      border-bottom: 1px solid rgba(255,255,255,.06);
+    }
+    .recHead .title{ font-weight:900; letter-spacing:.2px; }
+    .recBody{ padding: 14px; display:grid; grid-template-columns: 86px 1fr; gap: 12px; align-items:start; }
+    .pack{
+      width: 86px; height: 120px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,.10);
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(0,0,0,.18));
+      box-shadow: 0 10px 26px rgba(0,0,0,.35);
+      overflow:hidden;
+      display:flex; align-items:center; justify-content:center;
+      position:relative;
+    }
+    .pack svg{ width: 86px; height: 120px; display:block; }
+    .pack img{ width:100%; height:100%; object-fit:cover; display:none; }
+    .pack .fallback{
+      position:absolute; inset:0; display:flex; flex-direction:column; justify-content:flex-end;
+      padding:10px; font-weight:900; font-size:11px; letter-spacing:.3px;
+    }
+    .pack .fallback span{ opacity:.92; }
+    .pack .fallback b{ font-size:12px; }
+    .recMeta{ color: var(--muted2); font-size: 12px; line-height:1.35; }
+    .recMain{ font-size: 16px; font-weight: 900; margin: 2px 0 6px; }
+    .recActions{ margin-top: 10px; display:flex; gap:10px; flex-wrap:wrap; }
+    .linkBtn{
+      border:1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.05);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 14px;
+      font-weight: 800;
+      font-size: 12px;
+      text-decoration:none;
+      display:inline-flex; align-items:center; gap:8px;
+    }
+    .linkBtn.primary{
+      border-color: rgba(252,76,2,.30);
+      background: rgba(252,76,2,.12);
+    }
+
+    .modal{
+      position:fixed; inset:0; z-index:100;
+      background: rgba(11,15,20,.98);
+      display:none;
+    }
+    .modal .mh{
+      padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      background: rgba(11,15,20,.92);
+      backdrop-filter: blur(12px);
+    }
+    .modal .mh h3{ margin:0; font-size:14px; font-weight:900; letter-spacing:.2px; }
+    .modal .mf{
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      border-top: 1px solid rgba(255,255,255,.08);
+      background: rgba(11,15,20,.92);
+      backdrop-filter: blur(12px);
+    }
+    #map{ width:100%; height: calc(100vh - 124px); }
+    .leaflet-container{ background: var(--bg); }
+
+    .toast{
+      position: fixed;
+      left: 12px; right: 12px;
+      bottom: calc(86px + env(safe-area-inset-bottom));
+      z-index: 60;
+      max-width: 980px;
+      margin: 0 auto;
+      display:none;
+    }
+    .toast .t{
+      background: rgba(17,27,43,.96);
+      border: 1px solid rgba(255,255,255,.10);
+      border-radius: 16px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+      color: var(--text);
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .hr{ height:1px; background: rgba(255,255,255,.08); margin: 12px 0; }
+
+    details summary{
+      cursor:pointer; user-select:none;
+      color: var(--muted);
+      font-weight: 800;
+      font-size: 12px;
+      letter-spacing: .25px;
+      text-transform: uppercase;
+      list-style:none;
+    }
+    details summary::-webkit-details-marker{ display:none; }
+    details .subtle{ margin-top: 10px; }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="row">
+      <div class="brand"><span class="logoDot"></span> Valla</div>
+      <div class="chip" id="wxChip">Välj plats</div>
+      <button class="iconBtn" id="openMapTop">Karta</button>
+    </div>
+  </div>
+
+  <main>
+    <div class="grid">
+      <section class="card">
+        <div class="hd">
+          <h2>Setup</h2>
+          <span class="chip" id="placeChip">Ingen plats</span>
+        </div>
+        <div class="bd">
+          <label>Teknik</label>
+          <select id="tech">
+            <option value="classic">Klassiskt</option>
+            <option value="skate">Skate</option>
+          </select>
+
+          <label>Platsnamn</label>
+          <input id="placeLabel" placeholder="T.ex. Lugnet, Ånnaboda, ...">
+
+          <div class="row2" style="margin-top:10px;">
+            <button class="btn ghost" id="openMap">Välj på karta</button>
+            <button class="btn ghost" id="savePlace">Spara plats</button>
+          </div>
+
+          <label style="margin-top:14px;">Sparade platser</label>
+          <div class="row2">
+            <select id="savedPlaces"></select>
+            <button class="btn small ghost" id="useSaved">Använd</button>
+          </div>
+          <div class="row2" style="margin-top:10px;">
+            <button class="btn small ghost" id="renameSaved">Byt namn</button>
+            <button class="btn small danger" id="deleteSaved">Ta bort</button>
+          </div>
+
+          <div class="hr"></div>
+
+          <div class="row2">
+            <div>
+              <label>Datum</label>
+              <input id="date" type="date">
+            </div>
+            <div>
+              <label>Tid</label>
+              <input id="time" type="time">
+            </div>
+          </div>
+
+          <label>Ambitionsnivå</label>
+          <select id="ambition">
+            <option value="touring">Motion / tur</option>
+            <option value="training">Träning</option>
+            <option value="race">Race mode</option>
+          </select>
+
+          <details style="margin-top:12px;">
+            <summary>Avancerat</summary>
+            <div class="subtle">
+              <label>Spårtyp</label>
+              <select id="track">
+                <option value="prepared">Maskinspårat</option>
+                <option value="natural">Natursnö</option>
+                <option value="artificial">Konstsnö (aggressiv)</option>
+              </select>
+
+              <label>Snö i spåret</label>
+              <select id="snowAge">
+                <option value="auto">Låt appen gissa</option>
+                <option value="new">Nysnö</option>
+                <option value="recent">Relativt ny</option>
+                <option value="old">Gammal/transformerad</option>
+                <option value="icy">Hårt/blankt/isigt</option>
+                <option value="wet">Blöt/slask</option>
+              </select>
+
+              <label>Skidprofil</label>
+              <div class="row2">
+                <select id="skiProfile"></select>
+                <button class="btn small ghost" id="addProfile">Ny</button>
+              </div>
+              <div class="row2" style="margin-top:10px;">
+                <button class="btn small ghost" id="renameProfile">Byt namn</button>
+                <button class="btn small danger" id="deleteProfile">Ta bort</button>
+              </div>
+
+              <label>Notering</label>
+              <textarea id="notes" rows="3" placeholder="Ex: kärnigt/blankt, sockrigt, barr i spår..."></textarea>
+            </div>
+          </details>
+
+          <div class="hr"></div>
+          <button class="btn primary" id="analyzeBtn">Analysera</button>
+          <div class="subtle" id="status" style="margin-top:10px;"></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section active" id="sec_rek">
+          <div class="card">
+            <div class="hd"><h2>Rekommendation</h2><span class="chip" id="modeChip">Redo</span></div>
+            <div class="bd" id="out">
+              <div class="subtle">Välj plats i kartan och tryck <b>Analysera</b>.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section" id="sec_logg">
+          <div class="card">
+            <div class="hd"><h2>Logg</h2><button class="iconBtn" id="clearLog">Rensa</button></div>
+            <div class="bd" id="logWrap">
+              <div class="subtle">Här sparas dina analyser (lokalt i mobilen).</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section" id="sec_profiler">
+          <div class="card">
+            <div class="hd"><h2>Skidor</h2><button class="iconBtn" id="exportData">Export</button></div>
+            <div class="bd">
+              <div class="subtle">Skidprofiler hjälper dig hålla koll på vilken skida som funkar i vilket före.</div>
+              <div class="hr"></div>
+              <div id="profilesList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <div class="nav">
+    <div class="bar">
+      <div class="tab active" data-tab="rek">Rek</div>
+      <div class="tab" data-tab="logg">Logg</div>
+      <div class="tab" data-tab="profiler">Skidor</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"><div class="t" id="toastText"></div></div>
+
+  <div class="modal" id="modal">
+    <div class="mh">
+      <button class="iconBtn" id="closeMap">Stäng</button>
+      <h3>Välj plats</h3>
+      <button class="iconBtn" id="usePoint">Använd</button>
+    </div>
+    <div id="map"></div>
+    <div class="mf">
+      <div class="badgeRow">
+        <span class="badge" id="pickedBadge"><i></i> Ingen punkt vald</span>
+        <span class="badge"><i></i> Tips: klicka i kartan</span>
+      </div>
+    </div>
+  </div>
+
+<script>
+const KEY_PLACES = "valla.strava.places.v1";
+const KEY_PROFILES = "valla.strava.skiProfiles.v1";
+const KEY_LOG = "valla.strava.log.v1";
+
+function loadJSON(key, fallback){ try{ const raw=localStorage.getItem(key); return raw?JSON.parse(raw):fallback; }catch{ return fallback; } }
+function saveJSON(key, obj){ localStorage.setItem(key, JSON.stringify(obj)); }
+
+const $ = (id)=>document.getElementById(id);
+const fmt = (n,d=4)=> (n===null||n===undefined||Number.isNaN(n)) ? "–" : Number(n).toFixed(d);
+
+function toast(msg){
+  $("toastText").textContent = msg;
+  $("toast").style.display = "block";
+  clearTimeout(window.__toastT);
+  window.__toastT = setTimeout(()=>{ $("toast").style.display="none"; }, 2200);
+}
+function setStatus(msg){ $("status").textContent = msg || ""; }
+function setModeChip(msg){ $("modeChip").textContent = msg || "Redo"; }
+function escapeHtml(str){ return String(str??"").replace(/[&<>"']/g,(m)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m])); }
+function isoLocal(dateStr,timeStr){
+  const [y,m,d]=dateStr.split("-").map(Number);
+  const [hh,mm]=timeStr.split(":").map(Number);
+  return new Date(y,m-1,d,hh,mm,0,0);
+}
+
+/* Tabs */
+function setTab(which){
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active", t.dataset.tab===which));
+  document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"));
+  document.getElementById("sec_"+which).classList.add("active");
+  if (which==="profiler") renderProfilesPage();
+}
+document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click", ()=>setTab(t.dataset.tab)));
+
+/* Map */
+let map=null, marker=null, pick=null;
+function openMap(){
+  $("modal").style.display="block";
+  if (!window.L){
+    $("out").innerHTML = `<div class="subtle">Kartan kunde inte laddas (kräver internet & att unpkg.com inte blockeras).</div>`;
+    return;
+  }
+  if (!map){
+    map = L.map("map", { zoomControl:true }).setView([62.0, 15.0], 5);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom:18, attribution:"© OpenStreetMap" }).addTo(map);
+    map.on("click", (e)=>{
+      pick = { lat: e.latlng.lat, lon: e.latlng.lng };
+      $("pickedBadge").innerHTML = `<i></i> ${fmt(pick.lat,4)}, ${fmt(pick.lon,4)}`;
+      $("pickedBadge").classList.add("good");
+      if (!marker) marker = L.marker([pick.lat, pick.lon]).addTo(map);
+      else marker.setLatLng([pick.lat, pick.lon]);
+    });
+  }
+  setTimeout(()=>{ try{ map.invalidateSize(); }catch(_){} }, 80);
+}
+function closeMap(){ $("modal").style.display="none"; }
+function applyPick(){
+  if (!pick){ toast("Klicka i kartan först"); return; }
+  const label = ($("placeLabel").value||"").trim();
+  const shown = label ? label : "Vald plats";
+  $("placeChip").textContent = shown;
+  $("placeChip").style.borderColor = "rgba(252,76,2,.35)";
+  $("wxChip").textContent = `${fmt(pick.lat,2)}, ${fmt(pick.lon,2)}`;
+  toast("Plats vald");
+  closeMap();
+}
+$("openMap").addEventListener("click", openMap);
+$("openMapTop").addEventListener("click", openMap);
+$("closeMap").addEventListener("click", closeMap);
+$("usePoint").addEventListener("click", applyPick);
+
+/* Places */
+function places(){ return loadJSON(KEY_PLACES, []); }
+function savePlaces(arr){ saveJSON(KEY_PLACES, arr); }
+function renderPlaces(){
+  const sel = $("savedPlaces");
+  const arr = places();
+  sel.innerHTML = "";
+  const opt0 = document.createElement("option");
+  opt0.value = "";
+  opt0.textContent = arr.length ? "Välj sparad plats…" : "Inga sparade platser";
+  sel.appendChild(opt0);
+  for (const p of arr){
+    const o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = p.label;
+    sel.appendChild(o);
+  }
+}
+function cryptoId(){
+  const a=new Uint8Array(8); crypto.getRandomValues(a);
+  return Array.from(a).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function selectedPlace(){
+  const id = $("savedPlaces").value;
+  if (!id) return null;
+  return places().find(p=>p.id===id) || null;
+}
+$("savePlace").addEventListener("click", ()=>{
+  if (!pick){ toast("Välj plats i kartan först"); return; }
+  const label = ($("placeLabel").value||"").trim() || "Plats";
+  const arr = places();
+  arr.unshift({ id: cryptoId(), label, lat: pick.lat, lon: pick.lon });
+  savePlaces(arr);
+  renderPlaces();
+  toast("Plats sparad");
+});
+$("useSaved").addEventListener("click", ()=>{
+  const p = selectedPlace(); if (!p) return;
+  pick = { lat: p.lat, lon: p.lon };
+  $("placeLabel").value = p.label;
+  $("placeChip").textContent = p.label;
+  $("placeChip").style.borderColor = "rgba(252,76,2,.35)";
+  $("wxChip").textContent = `${fmt(p.lat,2)}, ${fmt(p.lon,2)}`;
+  toast("Plats vald");
+});
+$("renameSaved").addEventListener("click", ()=>{
+  const p = selectedPlace(); if (!p) return;
+  const name = prompt("Nytt namn:", p.label);
+  if (!name || !name.trim()) return;
+  const arr = places();
+  const i = arr.findIndex(x=>x.id===p.id);
+  if (i>=0){ arr[i].label = name.trim(); savePlaces(arr); }
+  renderPlaces();
+  $("savedPlaces").value = p.id;
+  toast("Uppdaterat");
+});
+$("deleteSaved").addEventListener("click", ()=>{
+  const p = selectedPlace(); if (!p) return;
+  if (!confirm(`Ta bort "${p.label}"?`)) return;
+  savePlaces(places().filter(x=>x.id!==p.id));
+  renderPlaces();
+  toast("Borttagen");
+});
+
+/* Profiles */
+function profiles(){ return loadJSON(KEY_PROFILES, []); }
+function saveProfiles(arr){ saveJSON(KEY_PROFILES, arr); }
+function renderProfilesSelect(){
+  const sel = $("skiProfile");
+  const arr = profiles();
+  sel.innerHTML = "";
+  const opt0 = document.createElement("option");
+  opt0.value = "";
+  opt0.textContent = arr.length ? "Välj skidprofil…" : "Inga skidprofiler";
+  sel.appendChild(opt0);
+  for (const p of arr){
+    const o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = p.name;
+    sel.appendChild(o);
+  }
+}
+function selectedProfile(){
+  const id = $("skiProfile").value;
+  if (!id) return null;
+  return profiles().find(p=>p.id===id) || null;
+}
+$("addProfile").addEventListener("click", ()=>{
+  const name = prompt("Namn på skidprofil:", "Skate – varm");
+  if (!name || !name.trim()) return;
+  const arr = profiles();
+  arr.unshift({ id: cryptoId(), name: name.trim(), createdAt: Date.now() });
+  saveProfiles(arr);
+  renderProfilesSelect();
+  toast("Skidprofil skapad");
+});
+$("renameProfile").addEventListener("click", ()=>{
+  const p = selectedProfile(); if (!p) return;
+  const name = prompt("Nytt namn:", p.name);
+  if (!name || !name.trim()) return;
+  const arr = profiles();
+  const i = arr.findIndex(x=>x.id===p.id);
+  if (i>=0){ arr[i].name = name.trim(); saveProfiles(arr); }
+  renderProfilesSelect();
+  $("skiProfile").value = p.id;
+  toast("Uppdaterat");
+});
+$("deleteProfile").addEventListener("click", ()=>{
+  const p = selectedProfile(); if (!p) return;
+  if (!confirm(`Ta bort "${p.name}"?`)) return;
+  saveProfiles(profiles().filter(x=>x.id!==p.id));
+  renderProfilesSelect();
+  toast("Borttagen");
+});
+function renderProfilesPage(){
+  const arr = profiles();
+  const wrap = document.getElementById("profilesList");
+  if (!arr.length){
+    wrap.innerHTML = `<div class="subtle">Skapa en profil i “Avancerat”. Ex: “Klassiskt – kall”, “Skate – universell”.</div>`;
+    return;
+  }
+  wrap.innerHTML = arr.map(p=>`
+    <div class="recCard" style="margin-top:10px;">
+      <div class="recHead">
+        <div class="title">${escapeHtml(p.name)}</div>
+        <div class="subtle">${new Date(p.createdAt).toLocaleDateString()}</div>
+      </div>
+      <div class="recBody" style="grid-template-columns:1fr;">
+        <div class="recMeta">Tips: använd profilen i analysen och skriv hur det gick i loggen.</div>
+      </div>
+    </div>
+  `).join("");
+}
+
+/* Weather */
+async function getWeather(lat, lon, dt){
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Stockholm";
+  const hourly = ["temperature_2m","relative_humidity_2m","precipitation","snowfall","wind_speed_10m"].join(",");
+  const start = new Date(dt.getTime() - 24*3600*1000);
+  const end   = new Date(dt.getTime() + 24*3600*1000);
+  const yyyy = (d)=> String(d.getFullYear()).padStart(4,"0");
+  const mm   = (d)=> String(d.getMonth()+1).padStart(2,"0");
+  const dd   = (d)=> String(d.getDate()).padStart(2,"0");
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${hourly}&timezone=${encodeURIComponent(tz)}&start_date=${yyyy(start)}-${mm(start)}-${dd(start)}&end_date=${yyyy(end)}-${mm(end)}-${dd(end)}`;
+  const res = await fetch(url, { headers:{ "Accept":"application/json" }});
+  if (!res.ok) throw new Error(`Kunde inte hämta väder (HTTP ${res.status}).`);
+  const j = await res.json();
+  if (!j.hourly || !j.hourly.time) throw new Error("Väderdata saknas för vald plats/tid.");
+  const times = j.hourly.time.map(t => new Date(t));
+  let bestI=0, bestDiff=Infinity;
+  for (let i=0;i<times.length;i++){
+    const diff = Math.abs(times[i].getTime() - dt.getTime());
+    if (diff < bestDiff){ bestDiff=diff; bestI=i; }
+  }
+  const at = (arr)=> (arr && arr.length ? arr[bestI] : null);
+  return { time: times[bestI], temp: at(j.hourly.temperature_2m), rh: at(j.hourly.relative_humidity_2m), precip: at(j.hourly.precipitation), snowfall: at(j.hourly.snowfall), wind: at(j.hourly.wind_speed_10m) };
+}
+
+/* Wax logic */
+function inferSnowState(w, userChoice, track){
+  if (userChoice && userChoice !== "auto") return userChoice;
+  const t=w.temp, rh=w.rh||70, p=w.precip||0, s=w.snowfall||0;
+  if (t >= 1.5) return "wet";
+  if (s >= 0.2) return "new";
+  if (t > -1.0 && t < 1.5 && (p > 0.2 || rh > 88)) return "wet";
+  if (t > -3.5 && t <= 1.5 && track === "artificial") return "icy";
+  if (t <= -8) return "old";
+  return "recent";
+}
+function chooseGlide(t, ambition, snowState, track){
+  const out={base:"", top:"", notes:[]};
+  let bucket;
+  if (t <= -16) bucket=5;
+  else if (t <= -10) bucket=6;
+  else if (t <= -4) bucket=7;
+  else if (t <= 4) bucket=8;
+  else bucket=10;
+
+  const wantTop = (ambition==="race");
+  const wantHS = (ambition==="training" || ambition==="race" || track==="artificial");
+  const fam = wantHS ? "HS" : "PS";
+  out.base = fam + bucket;
+
+  if (wantTop) out.top = "TS" + bucket;
+  else if (ambition==="training" && (snowState==="wet" || track==="artificial")) out.top = fam + " Liquid (valfritt)";
+
+  if (snowState==="wet") out.notes.push("Blött/varmt: mjukare valla + mycket borstning/polering.");
+  if (track==="artificial") out.notes.push("Konstsnö sliter: HS ger bättre slitstyrka.");
+  if (bucket===10 && t < 1) out.notes.push("Nära noll: ha gärna liquid-topping som backup.");
+  if (snowState==="new") out.notes.push("Nysnö bromsar: en aning kallare kan kännas friare.");
+  return out;
+}
+function chooseKickClassic(t, snowState, ambition){
+  const pro = (ambition==="race");
+  const rec={main:"", backup:"", steps:[], notes:[]};
+  const nearZero = (t > -1.5 && t < 2.5);
+  if (snowState==="wet" || t>=1.5){
+    rec.main="KX75"; rec.backup="KX65";
+    rec.notes.push("Blött: klister som bas. Tunt lager för att undvika sug/plock.");
+    rec.steps=["Lägg tunt (fiskben), jämna ut med syntetkork.","Toppa ev. supertunt hårdvax om snön är kornig.","Plock: minska mängd och/eller täck med tunt hårdvax."];
+  } else if (snowState==="icy" || nearZero){
+    rec.main="KX65"; rec.backup="Tunt KX + ev. tunn V/VP-topping";
+    rec.notes.push("Blankt nära noll: klister som bas är säkrast. Tunt lager minskar plock.");
+    rec.steps=["Lägg mycket tunt KX65, jämna ut.","Toppa ev. tunn V/VP om mer snö än is.","Justera mängd om det plockar."];
+  } else {
+    if (t <= -12) rec.main="V05";
+    else if (t <= -8) rec.main="V20";
+    else if (t <= -2) rec.main="V30";
+    else if (t <= 0) rec.main="V45";
+    else rec.main="V55/V60";
+    rec.backup = pro ? (t <= -8 ? "VP30/VP40" : (t <= -1 ? "VP45" : "VP55/VP60 eller KX65")) : "Ett steg varmare/kallare i V-serien";
+    if (pro) rec.notes.push("Race: VP kan ge mer bett – men kräver tunna, jämna lager.");
+    rec.steps=["3–6 tunna lager, korka varje lager.","Släpper du: 1 tunt lager varmare.","Hugger du: skrapa lätt och/eller kallare/tunnare."];
+  }
+  return rec;
+}
+
+/* Packaging (best-effort) */
+function packSVG(label, accent){
+  const a = accent || "#fc4c02";
+  return `
+  <svg viewBox="0 0 86 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">
+    <defs>
+      <linearGradient id="g" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="rgba(255,255,255,.14)"/>
+        <stop offset="1" stop-color="rgba(0,0,0,.28)"/>
+      </linearGradient>
+      <linearGradient id="a" x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stop-color="${a}"/>
+        <stop offset="1" stop-color="rgba(255,255,255,.12)"/>
+      </linearGradient>
+    </defs>
+    <rect x="10" y="8" width="66" height="104" rx="14" fill="url(#g)" stroke="rgba(255,255,255,.18)"/>
+    <rect x="10" y="8" width="66" height="20" rx="14" fill="rgba(255,255,255,.06)"/>
+    <rect x="10" y="28" width="66" height="10" fill="url(#a)"/>
+    <circle cx="22" cy="20" r="4" fill="${a}"/>
+    <text x="18" y="62" font-size="12" font-weight="900" fill="rgba(232,238,246,.92)" font-family="-apple-system,system-ui,sans-serif">${label}</text>
+    <text x="18" y="78" font-size="10" font-weight="800" fill="rgba(232,238,246,.72)" font-family="-apple-system,system-ui,sans-serif">SWIX</text>
+  </svg>`;
+}
+const PRODUCT_IMAGE_HINTS = {}; // add stable URLs here if you have them
+function buildImageSearchLink(product){
+  const q = encodeURIComponent("Swix " + product + " packaging");
+  return "https://www.google.com/search?tbm=isch&q=" + q;
+}
+async function tryLoadPackImage(imgEl, urls){
+  for (const u of (urls||[])){
+    try{
+      await new Promise((resolve, reject)=>{
+        imgEl.onload = ()=>resolve(true);
+        imgEl.onerror = ()=>reject(new Error("fail"));
+        imgEl.src = u;
+      });
+      return true;
+    }catch(_){}
+  }
+  return false;
+}
+function badge(label, kind){ return `<span class="badge ${kind||""}"><i></i> ${escapeHtml(label)}</span>`; }
+function accentForProduct(code){
+  if (code.startsWith("TS")) return "#c7c7c7";
+  if (code.startsWith("HS")) return "#ff6a2a";
+  if (code.startsWith("PS")) return "#2a6bff";
+  if (code.startsWith("KX")) return "#b26cff";
+  if (code.startsWith("V")) return "#35c46a";
+  return "#fc4c02";
+}
+async function renderProductCard(container, title, productCode, metaLines, accentColor){
+  const imgUrls = PRODUCT_IMAGE_HINTS[productCode] || [];
+  const packId = "img_" + Math.random().toString(16).slice(2);
+  container.insertAdjacentHTML("beforeend", `
+    <div class="recCard">
+      <div class="recHead">
+        <div class="title">${escapeHtml(title)}</div>
+        <div class="subtle">${escapeHtml(productCode)}</div>
+      </div>
+      <div class="recBody">
+        <div class="pack" style="border-color: rgba(252,76,2,.22)">
+          <img id="${packId}" alt="${escapeHtml(productCode)}" loading="lazy">
+          <div class="fallback">${packSVG(productCode, accentColor)}</div>
+        </div>
+        <div>
+          <div class="recMain">${escapeHtml(productCode)}</div>
+          <div class="recMeta">${metaLines.map(x=>escapeHtml(x)).join("<br>")}</div>
+          <div class="recActions">
+            <a class="linkBtn primary" target="_blank" rel="noopener" href="${buildImageSearchLink(productCode)}">Produktbild ↗</a>
+            <a class="linkBtn" target="_blank" rel="noopener" href="${buildImageSearchLink(productCode)}">Mer info ↗</a>
+          </div>
+          <div class="subtle" style="margin-top:10px;">Om ingen inbäddad bild finns visas en pack-illustration + länk.</div>
+        </div>
+      </div>
+    </div>
+  `);
+  const img = document.getElementById(packId);
+  if (imgUrls.length){
+    const ok = await tryLoadPackImage(img, imgUrls);
+    if (ok){
+      img.style.display = "block";
+      img.nextElementSibling.style.display = "none";
+    }
+  }
+}
+
+/* Log */
+function logItems(){ return loadJSON(KEY_LOG, []); }
+function saveLog(arr){ saveJSON(KEY_LOG, arr); }
+function addLog(entry){
+  const arr = logItems();
+  arr.unshift(entry);
+  saveLog(arr);
+  renderLog();
+}
+function renderLog(){
+  const arr = logItems();
+  const wrap = $("logWrap");
+  if (!arr.length){ wrap.innerHTML = `<div class="subtle">Inga analyser ännu.</div>`; return; }
+  wrap.innerHTML = arr.slice(0,50).map(x=>`
+    <div class="recCard" style="margin-top:10px;">
+      <div class="recHead">
+        <div class="title">${escapeHtml(x.placeLabel||"Plats")}</div>
+        <div class="subtle">${new Date(x.ts).toLocaleString()}</div>
+      </div>
+      <div class="recBody" style="grid-template-columns:1fr;">
+        <div class="recMeta">
+          <b>${escapeHtml(x.techLabel)}</b> · ${escapeHtml(x.profileName || "Ingen profil")}<br>
+          Temp ${fmt(x.weather.temp,1)}°C · ${escapeHtml(x.snowState)} · ${escapeHtml(x.track)}<br>
+          Glid: ${escapeHtml(x.glide)}${x.kick ? `<br>Fäste: ${escapeHtml(x.kick)}` : ""}
+          ${x.notes ? `<div class="hr"></div>${escapeHtml(x.notes)}` : ""}
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+$("clearLog").addEventListener("click", ()=>{
+  if (!confirm("Rensa loggen?")) return;
+  saveLog([]); renderLog(); toast("Logg rensad");
+});
+$("exportData").addEventListener("click", ()=>{
+  const payload = { places: places(), profiles: profiles(), log: logItems() };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "valla_export.json"; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+  toast("Exporterat");
+});
+
+function techniqueLabel(v){ return v==="classic" ? "Klassiskt" : "Skate"; }
+
+/* Analyze */
+$("analyzeBtn").addEventListener("click", async ()=>{
+  try{
+    if (!pick) throw new Error("Välj plats (Karta) eller använd sparad plats.");
+    const date = $("date").value, time = $("time").value;
+    if (!date || !time) throw new Error("Fyll i datum och tid.");
+    const dt = isoLocal(date, time);
+
+    const tech = $("tech").value;
+    const ambition = $("ambition").value;
+    const track = $("track").value;
+    const snowAge = $("snowAge").value;
+    const notes = ($("notes").value||"").trim();
+    const profile = selectedProfile();
+    const profileName = profile ? profile.name : "";
+
+    setStatus("Hämtar väder…");
+    setModeChip("Analyserar…");
+
+    const w = await getWeather(pick.lat, pick.lon, dt);
+    $("wxChip").textContent = fmt(w.temp,1) + "°C";
+
+    const snowState = inferSnowState(w, snowAge, track);
+    const glide = chooseGlide(w.temp, ambition, snowState, track);
+    const kick = tech==="classic" ? chooseKickClassic(w.temp, snowState, ambition) : null;
+
+    const placeLabel = ($("placeLabel").value||"").trim() || "Vald plats";
+
+    const out = $("out");
+    out.innerHTML = `
+      <div class="subtle">Plats <b>${escapeHtml(placeLabel)}</b> · ${escapeHtml(techniqueLabel(tech))} · ${new Date(dt).toLocaleString()}</div>
+      <div class="badgeRow">
+        ${badge("Temp " + fmt(w.temp,1) + "°C", "good")}
+        ${badge("Vind " + fmt(w.wind,1) + " m/s", "")}
+        ${badge("Nederbörd " + fmt(w.precip,1) + " mm/h", "")}
+        ${badge("Snö " + snowState, (snowState==="wet"||snowState==="icy") ? "warn" : "")}
+        ${badge(track==="artificial" ? "Konstsnö" : (track==="prepared" ? "Maskin" : "Natursnö"), "")}
+        ${profileName ? badge("Profil: " + profileName, "") : ""}
+        ${ambition==="race" ? badge("Race mode", "warn") : ""}
+      </div>
+    `;
+
+    await renderProductCard(out, "Glid", glide.base, [
+      glide.top ? ("Topping: " + glide.top) : "Topping: (valfritt)",
+      "Applicering: smält in → kyl → skrapa → borsta"
+    ].concat(glide.notes.slice(0,3)), accentForProduct(glide.base));
+
+    if (kick){
+      const mainCode = kick.main.indexOf("V55")>=0 ? "V55/V60" : kick.main;
+      await renderProductCard(out, "Fäste", mainCode, [
+        kick.backup ? ("Plan B: " + kick.backup) : "",
+        ...kick.notes.slice(0,2),
+        "Tips: tunna lager, justera ett steg vid behov"
+      ].filter(Boolean), accentForProduct(mainCode));
+
+      out.insertAdjacentHTML("beforeend", `
+        <details style="margin-top:12px;">
+          <summary>Praktiska steg</summary>
+          <div class="subtle" style="margin-top:10px;">
+            <ol style="margin:8px 0 0 18px;">
+              ${kick.steps.map(s=>`<li>${escapeHtml(s)}</li>`).join("")}
+            </ol>
+          </div>
+        </details>
+      `);
+    }
+
+    out.insertAdjacentHTML("beforeend", `
+      <details style="margin-top:12px;">
+        <summary>Varför detta val?</summary>
+        <div class="subtle">
+          Kall/torr snö → hårdare valla. Varm/blöt snö → mjukare valla + mer borstning/struktur.
+          Nära noll/isigt i klassiskt → klister som bas ger stabilitet.
+        </div>
+      </details>
+    `);
+
+    setStatus("Klart.");
+    setModeChip("Klar");
+    toast("Analys klar");
+
+    addLog({
+      ts: Date.now(),
+      placeLabel,
+      coords: { ...pick },
+      techLabel: techniqueLabel(tech),
+      profileName,
+      ambition,
+      track,
+      snowState,
+      weather: w,
+      glide: glide.base + (glide.top ? " + " + glide.top : ""),
+      kick: kick ? (kick.main + (kick.backup ? " (Plan B: " + kick.backup + ")" : "")) : "",
+      notes
+    });
+
+  }catch(e){
+    setStatus("");
+    setModeChip("Fel");
+    $("out").innerHTML = `<div class="subtle" style="color: rgba(255,90,90,.92); font-weight:900;">${escapeHtml(e.message||String(e))}</div>`;
+    toast("Något gick fel");
+  }
+});
+
+/* Init */
+(function init(){
+  const now = new Date();
+  $("date").value = now.toISOString().slice(0,10);
+  $("time").value = now.toTimeString().slice(0,5);
+  $("track").value = "prepared";
+  $("snowAge").value = "auto";
+
+  renderPlaces();
+  renderProfilesSelect();
+  renderLog();
+  renderProfilesPage();
+})();
+</script>
+</body>
+</html>
